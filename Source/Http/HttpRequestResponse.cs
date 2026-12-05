@@ -820,6 +820,25 @@ namespace RemObjects.InternetPack.Http
 			this.Header.SetResponseHeader("1.1", this.HttpCode, this.ResponseText);
 		}
 
+		// The handler owns the upgraded connection until it returns. The HTTP worker
+		// then closes it without writing a body or interpreting frames as requests.
+		public Connection BeginProtocolUpgrade(String protocol)
+		{
+			if (fHandledManually || StreamingConnection == null || ContentSource != ContentSource.ContentNone)
+				throw new InvalidOperationException("Cannot upgrade this HTTP response.");
+			if (String.IsNullOrEmpty(protocol) || protocol.Contains("\r") || protocol.Contains("\n"))
+				throw new ArgumentException("Invalid upgrade protocol.");
+			HttpCode = (HttpStatusCode)101;
+			Header.RemoveHeader("Content-Length");
+			Header.RemoveHeader("Transfer-Encoding");
+			Header.SetHeaderValue("Connection", "Upgrade");
+			Header.SetHeaderValue("Upgrade", protocol);
+			Header.SetResponseHeader("1.1", HttpCode, "Switching Protocols");
+			fHandledManually = true;
+			Header.WriteHeader(StreamingConnection);
+			return StreamingConnection;
+		}
+
 		public void BeginChunkedResponse()
 		{
 			if (this.fManualResponseCompleted)

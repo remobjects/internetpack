@@ -177,6 +177,62 @@
   <ItemGroup Condition=" '$(Target)' == 'Toffee.watchOS' ">
     <Reference Include="libElements" />
   </ItemGroup>
+  <ItemGroup Condition=" '$(Target)' == 'Echoes.Core' ">
+    <Compile Include="WebRTC\WebRTCDataChannel.pas" />
+    <Compile Include="WebRTC\DtlsChannel.Echoes.pas" />
+    <Compile Include="WebRTC\ICEBinding.pas" />
+    <Compile Include="WebRTC\StunListener.pas" />
+    <Compile Include="WebRTC\IceDescription.pas" />
+    <Compile Include="WebRTC\IceNomination.pas" />
+    <Compile Include="WebRTC\IceDatagramSocket.pas" />
+    <Compile Include="WebRTC\SctpPacket.pas" />
+    <Compile Include="WebRTC\SctpHandshake.pas" />
+    <Compile Include="WebRTC\SctpBinaryStream.pas" />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(Target)' == 'Echoes.Standard' ">
+    <Compile Include="WebRTC\WebRTCDataChannel.pas" />
+    <Compile Include="WebRTC\DtlsChannel.Echoes.pas" />
+    <Compile Include="WebRTC\ICEBinding.pas" />
+    <Compile Include="WebRTC\StunListener.pas" />
+    <Compile Include="WebRTC\IceDescription.pas" />
+    <Compile Include="WebRTC\IceNomination.pas" />
+    <Compile Include="WebRTC\IceDatagramSocket.pas" />
+    <Compile Include="WebRTC\SctpPacket.pas" />
+    <Compile Include="WebRTC\SctpHandshake.pas" />
+    <Compile Include="WebRTC\SctpBinaryStream.pas" />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(Target)' == 'Toffee.macOS' ">
+    <Compile Include="WebRTC\WebRTCDataChannel.pas" />
+    <Compile Include="WebRTC\ICEBinding.pas" />
+    <Compile Include="WebRTC\StunListener.pas" />
+    <Compile Include="WebRTC\IceDescription.pas" />
+    <Compile Include="WebRTC\IceNomination.pas" />
+    <Compile Include="WebRTC\IceDatagramSocket.pas" />
+    <Compile Include="WebRTC\SctpPacket.pas" />
+    <Compile Include="WebRTC\SctpHandshake.pas" />
+    <Compile Include="WebRTC\SctpBinaryStream.pas" />
+    <Compile Include="WebRTC\DtlsIdentity.Apple.pas" />
+    <Compile Include="WebRTC\DtlsChannel.Apple.pas" />
+    <Reference Include="Network" />
+    <Reference Include="Security" />
+    <Reference Include="CoreFoundation" />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(Target)' == 'Toffee.iOS' ">
+    <Compile Include="WebRTC\WebRTCDataChannel.pas" />
+    <Compile Include="WebRTC\ICEBinding.pas" />
+    <Compile Include="WebRTC\StunListener.pas" />
+    <Compile Include="WebRTC\IceDescription.pas" />
+    <Compile Include="WebRTC\IceNomination.pas" />
+    <Compile Include="WebRTC\IceDatagramSocket.pas" />
+    <Compile Include="WebRTC\SctpPacket.pas" />
+    <Compile Include="WebRTC\SctpHandshake.pas" />
+    <Compile Include="WebRTC\SctpBinaryStream.pas" />
+    <Compile Include="WebRTC\DtlsIdentity.Apple.pas" />
+    <Compile Include="WebRTC\DtlsChannel.Apple.pas" />
+    <Reference Include="Network" />
+    <Reference Include="Security" />
+    <Reference Include="CoreFoundation" />
+  </ItemGroup>
   <Import Project="$(MSBuildExtensionsPath)\RemObjects Software\Elements\RemObjects.Elements.targets" />
   <Import Project="RemObjects.InternetPack.Shared.Base.projitems" Label="Shared" />
 </Project>
