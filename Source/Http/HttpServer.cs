@@ -99,66 +99,76 @@ namespace RemObjects.InternetPack.Http
 			{
 				do
 				{
-					HttpServerResponse lResponse = null;
-
-					try
-					{
-						HttpHeaders lHeaders = HttpHeaders.Create(DataConnection);
-						if (lHeaders == null)
-						{
-							DataConnection.Close(); // disconnected
-							break;
-						}
-						HttpServerRequest lRequest = new HttpServerRequest(DataConnection, lHeaders);
-
-						if (Owner.ValidateRequests)
-							lRequest.Validate();
-
-						lRequest.PrepareContent();
-
-						lResponse = new HttpServerResponse();
-						lResponse.KeepAlive = (lRequest.KeepAlive && Owner.KeepAlive);
-						lResponse.Header.SetHeaderValue("Server", Owner.ServerName);
-						lResponse.StreamingConnection = DataConnection;
-
-						this.Owner.HandleHttpRequest(DataConnection, lRequest, lResponse);
-
-						lRequest.FlushContent();
-
-						if (!lResponse.HandledManually)
-							lResponse.WriteToConnection(DataConnection);
-
-						if (lResponse.HandledManually && !lResponse.ManualResponseCompleted)
-							this.DataConnection.Close();
-						else if (!lRequest.KeepAlive || !this.Owner.KeepAlive)
-							this.DataConnection.Close();
-					}
-					catch (HttpRequestInvalidException e)
-					{
-						if (lResponse != null && lResponse.HandledManually)
-							this.DataConnection.Close();
-						else
-							this.SendError(e.ErrorCode, e);
-					}
-					catch (ConnectionClosedException)
-					{
-						this.DataConnection.Close();
-					}
-					catch (SocketException)
-					{
-						this.DataConnection.Close();
-					}
-					catch (Exception e)
-					{
-						if (lResponse != null && lResponse.HandledManually)
-							this.DataConnection.Close();
-						else
-							this.SendError(HttpStatusCode.InternalServerError, e);
-					}
+					ProcessRequest();
 				}
 				while (this.DataConnection.Connected);
 
 				this.DataConnection.Close();
+			}
+
+#if ECHOES
+			[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+#endif
+			private void ProcessRequest()
+			{
+				// Return before waiting for the next request so the worker does not retain
+				// the completed request and its body on an idle keep-alive connection.
+				HttpServerResponse lResponse = null;
+
+				try
+				{
+					HttpHeaders lHeaders = HttpHeaders.Create(DataConnection);
+					if (lHeaders == null)
+					{
+						DataConnection.Close(); // disconnected
+						return;
+					}
+					HttpServerRequest lRequest = new HttpServerRequest(DataConnection, lHeaders);
+
+					if (Owner.ValidateRequests)
+						lRequest.Validate();
+
+					lRequest.PrepareContent();
+
+					lResponse = new HttpServerResponse();
+					lResponse.KeepAlive = (lRequest.KeepAlive && Owner.KeepAlive);
+					lResponse.Header.SetHeaderValue("Server", Owner.ServerName);
+					lResponse.StreamingConnection = DataConnection;
+
+					this.Owner.HandleHttpRequest(DataConnection, lRequest, lResponse);
+
+					lRequest.FlushContent();
+
+					if (!lResponse.HandledManually)
+						lResponse.WriteToConnection(DataConnection);
+
+					if (lResponse.HandledManually && !lResponse.ManualResponseCompleted)
+						this.DataConnection.Close();
+					else if (!lRequest.KeepAlive || !this.Owner.KeepAlive)
+						this.DataConnection.Close();
+				}
+				catch (HttpRequestInvalidException e)
+				{
+					if (lResponse != null && lResponse.HandledManually)
+						this.DataConnection.Close();
+					else
+						this.SendError(e.ErrorCode, e);
+				}
+				catch (ConnectionClosedException)
+				{
+					this.DataConnection.Close();
+				}
+				catch (SocketException)
+				{
+					this.DataConnection.Close();
+				}
+				catch (Exception e)
+				{
+					if (lResponse != null && lResponse.HandledManually)
+						this.DataConnection.Close();
+					else
+						this.SendError(HttpStatusCode.InternalServerError, e);
+				}
 			}
 
 			private void SendError(HttpStatusCode code, Exception ex)
