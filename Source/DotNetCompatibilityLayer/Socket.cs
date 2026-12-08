@@ -238,11 +238,28 @@
 
 			#if !cooper
 			var lNewSocket = new Socket(lSocket);
+			#if toffee
+			lNewSocket.LocalEndPoint = lNewSocket.ReadIPv4EndPoint(false);
+			lNewSocket.RemoteEndPoint = lNewSocket.ReadIPv4EndPoint(true);
+			#endif
 			lNewSocket.Connected = true;
 			return lNewSocket;
 			#endif
 			#endif
 		}
+
+		#if toffee
+		private IPEndPoint ReadIPv4EndPoint(Boolean peer)
+		{
+			rtl.__struct_sockaddr_in address;
+			rtl.socklen_t size = (rtl.socklen_t)sizeof(rtl.__struct_sockaddr_in);
+			void *lPointer = &address;
+			var status = peer ? rtl.getpeername(fHandle, (rtl.__struct_sockaddr *)lPointer, &size) : rtl.getsockname(fHandle, (rtl.__struct_sockaddr *)lPointer, &size);
+			if (status != 0 || address.sin_family != (int)AddressFamily.InterNetwork)
+				return null;
+			return new IPEndPoint(new IPAddress((Int64)address.sin_addr.s_addr), htons(address.sin_port));
+		}
+		#endif
 
 		public IAsyncResult BeginAccept(Socket acceptSocket, Int32 receiveSize, AsyncCallback callback, Object state)
 		{
