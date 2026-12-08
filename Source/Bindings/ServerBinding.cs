@@ -62,9 +62,9 @@ namespace RemObjects.InternetPack
 			this.fListeningSocket = new Socket(this.AddressFamily, this.SocketType, this.Protocol);
 			if (!this.EnableNagle)
 				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.NoDelay, 1);
-#if FULLFRAMEWORK
+#if FULLFRAMEWORK || TOFFEE
 			if (this.ReuseAddress)
-				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, 1);
 #endif
 			this.fListeningSocket.Bind(this.fEndPoint);
 			this.fEndPoint = (IPEndPoint)this.fListeningSocket.LocalEndPoint;
@@ -107,9 +107,9 @@ namespace RemObjects.InternetPack
 			this.fListeningSocket = new Socket(this.AddressFamily, this.SocketType, this.Protocol);
 			if (!this.EnableNagle)
 				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.NoDelay, 1);
-#if FULLFRAMEWORK
+#if FULLFRAMEWORK || TOFFEE
 			if (this.ReuseAddress)
-				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				this.fListeningSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, 1);
 #endif
 			this.fListeningSocket.Bind(this.fEndPoint);
 			this.fEndPoint = (IPEndPoint)this.fListeningSocket.LocalEndPoint;
