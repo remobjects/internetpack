@@ -171,9 +171,10 @@ type
         fTls.Send(fPending);
         fNextInit := now+1000;
       end;
-      if assigned(fStream) then begin
+      if assigned(fStream) then for i: Integer := 0 to 15 do begin
         var outgoing := fStream.Poll(now);
-        if assigned(outgoing) then fTls.Send(outgoing);
+        if not assigned(outgoing) then break;
+        fTls.Send(outgoing);
       end;
     end;
 
