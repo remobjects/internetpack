@@ -1,0 +1,4 @@
+include("$(Train)/CI2Test.train");
+
+ebuild.runEBuild("../Source/RemObjects.InternetPack.elements", "--configuration:Debug --targets:Echoes.Standard");
+afterRun("HttpParserTests.xml", "InternetPack.HttpParser");

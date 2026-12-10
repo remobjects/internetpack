@@ -1,0 +1,10 @@
+<Afterhours>
+  <Modules>
+    <Module>
+      <Name>InternetPack.HttpParser</Name>
+      <Runner>EUnitRunner</Runner>
+      <Parameters>/run:./HttpParserTests.elements /root:.</Parameters>
+      <MaxTime>120</MaxTime>
+    </Module>
+  </Modules>
+</Afterhours>

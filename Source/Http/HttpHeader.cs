@@ -120,6 +120,12 @@ namespace RemObjects.InternetPack.Http
 			return lResult;
 		}
 
+		internal static HttpHeaders CreateRequest(Connection connection)
+		{
+			var headers = new HttpHeaders();
+			return headers.ReadHeader(connection, true) ? headers : null;
+		}
+
 		protected virtual void Initialize()
 		{
 			this.MaxHeaderLines = 100;
@@ -252,8 +258,9 @@ namespace RemObjects.InternetPack.Http
 		// 1. NULL if incoming datastream doesn't contain at least 4 bytes
 		// 2. Empty String is HTTP method is unknown
 		// 3. HTTP method name
-		private static (HttpRequestMode?, string) ReadHttpMethodName(Connection connection)
+		private static (HttpRequestMode?, string) ReadHttpMethodName(Connection connection, out Int32 prefixBytes)
 		{
+			prefixBytes = 4;
 			Byte[] lBuffer = new Byte[4];
 
 			switch (connection.Receive(lBuffer, 0, 4))
@@ -264,12 +271,12 @@ namespace RemObjects.InternetPack.Http
 				case 3: throw new HttpRequestInvalidException(HttpStatusCode.InternalServerError, "Invalid HTTP Request Mode (incomplete header verb received).");
 			}
 
-			void ReadToSpace()
+			Int32 ReadToSpace()
 			{
-				int i = 0;
-				var c = chr(connection.ReadByte());
-				while (c != ' ' && i++ < 5)
-					c = chr(connection.ReadByte());
+				int consumed = 1;
+				while (connection.ReadByte() != ' ' && consumed < 6)
+					consumed++;
+				return consumed;
 			}
 
 			string lHttpMethodName = Encoding.ASCII.GetString(lBuffer, 0, 4);
@@ -277,12 +284,12 @@ namespace RemObjects.InternetPack.Http
 			{
 				case "GET ": return (HttpRequestMode.Get, "GET");
 				case "PUT ": return (HttpRequestMode.Put, "PUT");
-				case "HEAD": ReadToSpace(); return (HttpRequestMode.Head, "HEAD");
-				case "POST": ReadToSpace(); return (HttpRequestMode.Post, "POST");
-				case "DELE": ReadToSpace(); return (HttpRequestMode.Delete, "DELETE");
-				case "OPTI": ReadToSpace(); return (HttpRequestMode.Options, "OPTIONS");
-				case "PATC": ReadToSpace(); return (HttpRequestMode.Patch, "PATCH");
-				case "TRAC": ReadToSpace(); return (HttpRequestMode.Trace, "TRACE");
+				case "HEAD": prefixBytes += ReadToSpace(); return (HttpRequestMode.Head, "HEAD");
+				case "POST": prefixBytes += ReadToSpace(); return (HttpRequestMode.Post, "POST");
+				case "DELE": prefixBytes += ReadToSpace(); return (HttpRequestMode.Delete, "DELETE");
+				case "OPTI": prefixBytes += ReadToSpace(); return (HttpRequestMode.Options, "OPTIONS");
+				case "PATC": prefixBytes += ReadToSpace(); return (HttpRequestMode.Patch, "PATCH");
+				case "TRAC": prefixBytes += ReadToSpace(); return (HttpRequestMode.Trace, "TRACE");
 				case "HTTP": return (null, "HTTP");
 				//case "MERG": return (HttpRequestMode.Merge, "MERGE");
 			}
@@ -291,21 +298,33 @@ namespace RemObjects.InternetPack.Http
 
 		public Boolean ReadHeader(Connection connection)
 		{
+			return ReadHeader(connection, false);
+		}
+
+		private Boolean ReadHeader(Connection connection, Boolean request)
+		{
 			this.FirstHeader = String.Empty;
 
+			Int32 prefixBytes;
 			string lStart;
-			(this.Mode, lStart) = HttpHeaders.ReadHttpMethodName(connection);
+			(this.Mode, lStart) = HttpHeaders.ReadHttpMethodName(connection, out prefixBytes);
 			if (length(lStart) == 0)
 			{
 				//writeLn("disconnect");
 				return false;
 			}
+			Int32 remaining = 64 * 1024 - prefixBytes;
+			Int32 lines = 0;
 			String lHeaderLine;
 			do
 			{
-				lHeaderLine = connection.ReadLine();
+				lHeaderLine = request ? connection.ReadLine(ref remaining) : connection.ReadLine();
+				if (request && remaining < 0)
+					throw new HttpRequestInvalidException((HttpStatusCode)431, "Request headers are too large.");
 				if (!String.IsNullOrEmpty(lHeaderLine))
 				{
+					if (request && MaxHeaderLinesEnabled && ++lines > MaxHeaderLines)
+						throw new HttpRequestInvalidException((HttpStatusCode)431, "Too many header lines.");
 					if (this.FirstHeader.Length == 0)
 					{
 						this.FirstHeader = lStart + (lStart == "HTTP" ? "" : " ") + lHeaderLine;
@@ -344,8 +363,7 @@ namespace RemObjects.InternetPack.Http
 						}
 					}
 				}
-
-				if (this.MaxHeaderLinesEnabled && this.fHeaders.Count > this.MaxHeaderLines - 1) // -1 because FirstHeader is not in hashtable
+				if (!request && MaxHeaderLinesEnabled && fHeaders.Count > MaxHeaderLines - 1)
 				{
 					connection.Disconnect();
 					throw new HttpHeaderException(String.Format("Too many header lines received (maximum is set to {0})", MaxHeaderLines));
