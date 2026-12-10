@@ -9,6 +9,11 @@ The Oxygene test source is compiled with Elements for both Echoes and Toffee. No
 
 Loopback checks cover upgrade headers, fragmented UTF-8, interleaved Ping, 40 KB binary data, empty messages, concurrent sends, peer close, and disposal unblocking a pending read. The fixture uses only the Python standard library.
 
+The Echoes executable also tests the async WebSocket API. The fixture holds
+one upgrade until a second connection sends a message. The test then checks
+that concurrent reads each receive a complete message and that closing the
+connection releases both a read waiting for data and a read waiting its turn.
+
 ## Transport behavior
 
 - Toffee uses `NSURLSessionWebSocketTask`; runtime availability is checked before use.

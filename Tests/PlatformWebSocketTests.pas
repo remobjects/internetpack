@@ -11,6 +11,61 @@ type
       if not aValue then
         raise new Exception(aMessage);
     end;
+
+    {$IF ECHOES}
+    class method CheckAsyncTransport(aHeaders: not nullable Dictionary<String, String>);
+    begin
+      // One connection waiting for its upgrade must leave another connection
+      // free to exchange messages, including the message that releases the wait.
+      var lClient := new WebSocketClient;
+      var lUpgrade := lClient.ConnectWebSocketAsync('ws://127.0.0.1:18765/hold-upgrade', aHeaders);
+      Check(not lUpgrade.IsCompleted, 'Held upgrade must stay pending');
+
+      var lPeerUpgrade := lClient.ConnectWebSocketAsync('ws://127.0.0.1:18765/', aHeaders);
+      Check(lPeerUpgrade.Wait(5000), 'Independent WebSocket connected while the first upgrade was pending');
+      using lPeer := lPeerUpgrade.Result do begin
+        Check(lPeer.SendTextAsync('release-upgrade').Wait(5000), 'Sent message on independent WebSocket');
+        var lPeerReply := lPeer.ReadTextMessageAsync;
+        Check(lPeerReply.Wait(5000), 'Received message on independent WebSocket');
+        Check(lPeerReply.Result = 'release-upgrade', 'Independent WebSocket received its own echo');
+      end;
+
+      Check(lUpgrade.Wait(5000), 'Released WebSocket upgrade completed');
+      using lSocket := lUpgrade.Result do begin
+        // Two reads on the same connection must each receive one complete
+        // message, including a UTF-8 character split across frames.
+        var lFirst := lSocket.ReadTextMessageAsync;
+        var lSecond := lSocket.ReadTextMessageAsync;
+        Check(not lFirst.IsCompleted and not lSecond.IsCompleted, 'Reads remain pending until messages arrive');
+        var lFirstSend := lSocket.SendTextAsync('é ocean');
+        var lSecondSend := lSocket.SendTextAsync('second');
+        Check(lFirstSend.Wait(5000) and lSecondSend.Wait(5000), 'Both sends completed');
+        Check(lFirst.Wait(5000) and lSecond.Wait(5000), 'Both reads completed');
+        Check((lFirst.Result = 'é ocean') and (lSecond.Result = 'second'), 'Reads received distinct complete messages in order');
+
+        // Close must release both the read waiting for data and the next
+        // read waiting for its turn on the same connection.
+        var lPendingReads := [lSocket.ReadTextMessageAsync, lSocket.ReadTextMessageAsync];
+        Check(not lPendingReads[0].IsCompleted and not lPendingReads[1].IsCompleted,
+          'Both reads were pending before close');
+        lSocket.Close;
+        for each lPending in lPendingReads do begin
+          var lFailure: nullable Exception := nil;
+          try
+            Check(lPending.Wait(5000), 'Close released the pending read');
+          except
+            on E: System.AggregateException do
+              lFailure := E.GetBaseException;
+          end;
+          Check((lFailure is System.OperationCanceledException) or
+                (lFailure is System.Net.WebSockets.WebSocketException) or
+                (lFailure is System.ObjectDisposedException), 'Closing interrupted the pending read');
+        end;
+      end;
+      writeLn('PASS: asynchronous upgrade, independent connection, concurrent reads and sends, and close');
+    end;
+    {$ENDIF}
+
   public
     class method Main(aArgs: array of String);
     begin
@@ -81,6 +136,9 @@ type
       end;
       var lHeaders := new Dictionary<String, String>;
       lHeaders['X-IP-Test'] := 'native';
+      {$IF ECHOES}
+      CheckAsyncTransport(lHeaders);
+      {$ENDIF}
       var lSocket := new WebSocketClient().ConnectWebSocket('ws://127.0.0.1:18765/', lHeaders);
       lSocket.SendText('é ocean');
       Check(lSocket.ReadTextMessage = 'é ocean', 'Fragmented UTF-8 text and ping');

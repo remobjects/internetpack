@@ -3,13 +3,17 @@ class H(socketserver.StreamRequestHandler):
  def handle(self):
   try:
    headers={}
-   self.rfile.readline()
+   request = self.rfile.readline().split()
    while True:
     line=self.rfile.readline().strip()
     if not line: break
     k,v=line.decode().split(':',1);headers[k.lower()]=v.strip()
    if headers.get('x-ip-test')!='native':
     self.wfile.write(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');return
+   if len(request) >= 2 and request[1] == b'/hold-upgrade':
+    if not self.server.upgrade_permits.acquire(timeout=10):
+     self.wfile.write(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n')
+     return
    accept=base64.b64encode(hashlib.sha1((headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest())
    self.wfile.write(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+b'\r\n\r\n')
    def frame(op,p,fin=True):
@@ -28,6 +32,8 @@ class H(socketserver.StreamRequestHandler):
     if op==10:continue
     if p==b'abort':
      self.connection.shutdown(socket.SHUT_RDWR);return
+    if p == b'release-upgrade':
+     self.server.upgrade_permits.release()
     if p==b'hold':continue
     if p==b'close':frame(8,b'\x03\xe8');return
     frame(op,p[:1],False);frame(9,b'check');frame(0,p[1:])
@@ -38,6 +44,7 @@ a=argparse.ArgumentParser()
 a.add_argument('--cert');a.add_argument('--key')
 a=a.parse_args()
 s=S(('127.0.0.1',18766 if a.cert else 18765),H)
+s.upgrade_permits = threading.Semaphore(0)
 if a.cert:
  c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
  c.load_cert_chain(a.cert,a.key)
