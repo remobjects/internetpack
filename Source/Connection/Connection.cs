@@ -975,6 +975,12 @@ namespace RemObjects.InternetPack
 
 		public virtual String ReadLine()
 		{
+			Int32 remaining = Consts.MaxInt32;
+			return ReadLine(ref remaining);
+		}
+
+		internal String ReadLine(ref Int32 remaining)
+		{
 			Boolean lDone = false;
 			String lResult = "";
 
@@ -985,9 +991,6 @@ namespace RemObjects.InternetPack
 					fBuffer = new Byte[READLINE_BUFFER_SIZE];
 					fBufferStart = 0;
 					fBufferEnd = DataSocketReceiveWhatsAvaiable(fBuffer, 0, fBuffer.Length);
-					String ToWrite = "";
-					for(int j = 0; j < fBufferEnd;j++)
-						ToWrite = ToWrite + chr(fBuffer[j]);
 
 					if (fBufferEnd == 0)
 						throw new ConnectionClosedException();
@@ -1002,6 +1005,10 @@ namespace RemObjects.InternetPack
 
 					i++;
 				}
+
+				remaining -= i - fBufferStart;
+				if (remaining < 0)
+					return null;
 
 				if (lDone)
 				{

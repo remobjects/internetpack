@@ -283,10 +283,20 @@ namespace RemObjects.InternetPack.Http
 		}
 
 		// Decode request framing before dispatch, even when optional header validation is disabled.
-		internal void PrepareContent()
+		internal void PrepareContent(Int32 maxBodyBytes)
 		{
 			var lTransfer = Header["Transfer-Encoding"];
-			if (lTransfer == null) return;
+			if (lTransfer == null)
+			{
+				var lLength = Header["Content-Length"];
+				if (lLength == null) return;
+				var lBytes = RemObjects.Elements.RTL.Convert.TryToInt64(lLength.Value);
+				if (lLength.Count != 1 || lBytes == null || lBytes < 0)
+					throw new HttpRequestInvalidException(HttpStatusCode.BadRequest, "Invalid Content-Length.");
+				if (lBytes > maxBodyBytes)
+					throw new HttpRequestInvalidException(HttpStatusCode.RequestEntityTooLarge, "Request body is too large.");
+				return;
+			}
 			if (Header.ContainsHeaderValue("Content-Length"))
 				throw new HttpRequestInvalidException(HttpStatusCode.BadRequest, "Ambiguous request framing.");
 			if (Header.RequestVersion != "1.1" || lTransfer.Count != 1 ||
@@ -295,7 +305,7 @@ namespace RemObjects.InternetPack.Http
 			if (Header.GetHeaderValue("Expect")?.Trim().ToLowerInvariant() == "100-continue")
 				DataConnection.Send(Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n"));
 
-			fContentBytes = DecodeChunkedContent();
+			fContentBytes = DecodeChunkedContent(maxBodyBytes);
 			fContentStream = new MemoryStream(fContentBytes);
 			fContentLength = fContentBytes.Length;
 			Header.RemoveHeader("Transfer-Encoding");
@@ -303,7 +313,7 @@ namespace RemObjects.InternetPack.Http
 			Header.SetHeaderValue("Content-Length", fContentLength.ToString());
 		}
 
-		private Byte[] DecodeChunkedContent()
+		private Byte[] DecodeChunkedContent(Int32 maxBodyBytes = Consts.MaxInt32)
 		{
 			using (var lBody = new MemoryStream())
 			{
@@ -330,7 +340,7 @@ namespace RemObjects.InternetPack.Http
 						lSize = lSize * 16 + lDigit;
 					}
 					if (lSize == 0) break;
-					if (lBody.Length > Consts.MaxInt32 - lSize)
+					if (lBody.Length + (Int64)lSize > maxBodyBytes)
 						throw new HttpRequestInvalidException(HttpStatusCode.RequestEntityTooLarge, "Chunked request is too large.");
 					while (lSize > 0)
 					{

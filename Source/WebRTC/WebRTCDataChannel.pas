@@ -235,7 +235,8 @@ type
       end;
       fHost := if length(aBindAddress) > 0 then aBindAddress else IceDatagramSocket.LocalAddress;
       try
-        fSocket := new IceDatagramSocket(fHost);
+        // Advertise the LAN address, but let routing select the source for each destination.
+        fSocket := new IceDatagramSocket(if length(aBindAddress) > 0 then aBindAddress else '0.0.0.0');
         fIdentity := new DtlsIdentity;
         var worker := new RemObjects.Elements.RTL.Thread(-> Run);
         worker.Start;

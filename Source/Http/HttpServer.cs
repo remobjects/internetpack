@@ -18,6 +18,7 @@ namespace RemObjects.InternetPack.Http
 		public HttpServer()
 		{
 			this.DefaultPort = 80;
+			this.MaxRequestBodyBytes = 16 * 1024 * 1024;
 			this.KeepAlive = true;
 			this.ServerName = DEFAULT_SERVER_NAME;
 			this.ValidateRequests = true;
@@ -37,6 +38,18 @@ namespace RemObjects.InternetPack.Http
 		}
 
 		#region Properties
+		/// Maximum decoded request body in bytes. Zero permits empty bodies only.
+		public Int32 MaxRequestBodyBytes
+		{
+			get { return fMaxRequestBodyBytes; }
+			set
+			{
+				if (value < 0) throw new ArgumentOutOfRangeException("MaxRequestBodyBytes");
+				fMaxRequestBodyBytes = value;
+			}
+		}
+		private Int32 fMaxRequestBodyBytes;
+
 		[Category("Server")]
 		[DefaultValue(true)]
 		public Boolean KeepAlive { get; set; }
@@ -117,7 +130,7 @@ namespace RemObjects.InternetPack.Http
 
 				try
 				{
-					HttpHeaders lHeaders = HttpHeaders.Create(DataConnection);
+					HttpHeaders lHeaders = HttpHeaders.CreateRequest(DataConnection);
 					if (lHeaders == null)
 					{
 						DataConnection.Close(); // disconnected
@@ -128,7 +141,7 @@ namespace RemObjects.InternetPack.Http
 					if (Owner.ValidateRequests)
 						lRequest.Validate();
 
-					lRequest.PrepareContent();
+					lRequest.PrepareContent(Owner.MaxRequestBodyBytes);
 
 					lResponse = new HttpServerResponse();
 					lResponse.KeepAlive = (lRequest.KeepAlive && Owner.KeepAlive);

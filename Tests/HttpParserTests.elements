@@ -1,0 +1,27 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <PropertyGroup>
+    <ProjectGuid>{186A09EC-7C38-4E36-9D9A-15D06EEA7F7F}</ProjectGuid>
+    <AssemblyName>HttpParserTests</AssemblyName>
+    <OutputType>Executable</OutputType>
+    <TargetFramework>.NETCore10.0</TargetFramework>
+    <DefaultUses>RemObjects.Elements.RTL</DefaultUses>
+    <OutputPath>Bin\$(Configuration)\Echoes</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Elements">
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="Echoes">
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="RemObjects.Elements.EUnit">
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="RemObjects.InternetPack">
+      <Private>True</Private>
+      <HintPath>..\Bin\$(Configuration)\Echoes\NETStandard2.0\RemObjects.InternetPack.dll</HintPath>
+    </Reference>
+    <Compile Include="HttpParserTests.pas" />
+  </ItemGroup>
+  <Import Project="$(MSBuildExtensionsPath)\RemObjects Software\Elements\RemObjects.Elements.Echoes.targets" />
+</Project>
