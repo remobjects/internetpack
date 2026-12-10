@@ -166,7 +166,11 @@ namespace RemObjects.InternetPack.WebSocket
 
 		public String ReadTextMessage()
 		{
-			WebSocketMessage lMessage = this.ReadMessage();
+			return TextFromMessage(this.ReadMessage());
+		}
+
+		private String TextFromMessage(WebSocketMessage lMessage)
+		{
 			if (lMessage == null)
 				return null;
 
@@ -178,6 +182,24 @@ namespace RemObjects.InternetPack.WebSocket
 
 			return lMessage.Text;
 		}
+
+#if ECHOES && (NETSTANDARD || NETCORE)
+		public async System.Threading.Tasks.Task<String> ReadTextMessageAsync()
+		{
+			var transport = this.fTransport as PlatformWebSocketTransport;
+			if (transport == null)
+				throw new WebSocketException("Asynchronous WebSocket reads require the platform transport.");
+			return TextFromMessage(await transport.ReadMessageAsync().ConfigureAwait(false));
+		}
+
+		public System.Threading.Tasks.Task SendTextAsync(String message)
+		{
+			var transport = this.fTransport as PlatformWebSocketTransport;
+			if (transport == null)
+				throw new WebSocketException("Asynchronous WebSocket writes require the platform transport.");
+			return transport.SendAsync(WebSocketOpcode.Text, Encoding.UTF8.GetBytes(message ?? ""));
+		}
+#endif
 
 		public void SendText(String message)
 		{

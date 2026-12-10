@@ -17,23 +17,36 @@ namespace RemObjects.InternetPack.WebSocket
 	{
 		private readonly System.Net.WebSockets.ClientWebSocket fSocket = new System.Net.WebSockets.ClientWebSocket();
 		private readonly System.Threading.CancellationTokenSource fLifetime = new System.Threading.CancellationTokenSource();
-		private readonly Object fReadGate = new Object();
+		private readonly System.Threading.SemaphoreSlim fReadGate = new System.Threading.SemaphoreSlim(1);
+		private readonly System.Threading.SemaphoreSlim fSendGate = new System.Threading.SemaphoreSlim(1);
+
+		private PlatformWebSocketTransport() { }
 
 		public PlatformWebSocketTransport(String url, Dictionary<String, String> headers, Int32 timeout)
+		{
+			ConnectAsync(url, headers, timeout).GetAwaiter().GetResult();
+		}
+
+		internal static async System.Threading.Tasks.Task<PlatformWebSocketTransport> OpenAsync(String url, Dictionary<String, String> headers, Int32 timeout)
+		{
+			var transport = new PlatformWebSocketTransport();
+			await transport.ConnectAsync(url, headers, timeout).ConfigureAwait(false);
+			return transport;
+		}
+
+		private async System.Threading.Tasks.Task ConnectAsync(String url, Dictionary<String, String> headers, Int32 timeout)
 		{
 			try
 			{
 				if (headers != null)
 				{
 					foreach (var name in headers.Keys)
-					{
 						fSocket.Options.SetRequestHeader(name, headers[name]);
-					}
 				}
 				using (var connect = new System.Threading.CancellationTokenSource())
 				{
 					connect.CancelAfter(System.TimeSpan.FromSeconds(timeout));
-					fSocket.ConnectAsync(new System.Uri(url), connect.Token).GetAwaiter().GetResult();
+					await fSocket.ConnectAsync(new System.Uri(url), connect.Token).ConfigureAwait(false);
 				}
 			}
 			catch
@@ -47,39 +60,54 @@ namespace RemObjects.InternetPack.WebSocket
 
 		public WebSocketMessage ReadMessage()
 		{
-			lock (fReadGate)
+			return ReadMessageAsync().GetAwaiter().GetResult();
+		}
+
+		internal async System.Threading.Tasks.Task<WebSocketMessage> ReadMessageAsync()
+		{
+			await fReadGate.WaitAsync(fLifetime.Token).ConfigureAwait(false);
+			try
 			{
 				using (var message = new System.IO.MemoryStream())
 				{
 					var buffer = new Byte[16384];
 					while (true)
 					{
-						var part = fSocket.ReceiveAsync(new System.ArraySegment<Byte>(buffer), fLifetime.Token).GetAwaiter().GetResult();
+						var part = await fSocket.ReceiveAsync(new System.ArraySegment<Byte>(buffer), fLifetime.Token).ConfigureAwait(false);
 						if (part.MessageType == System.Net.WebSockets.WebSocketMessageType.Close)
-						{
 							return new WebSocketMessage(WebSocketOpcode.Close, null);
-						}
 						if (message.Length + part.Count > Int32.MaxValue)
-						{
 							throw new WebSocketException("WebSocket message is too large.");
-						}
 						message.Write(buffer, 0, part.Count);
 						if (part.EndOfMessage)
-						{
 							return new WebSocketMessage(part.MessageType == System.Net.WebSockets.WebSocketMessageType.Text ? WebSocketOpcode.Text : WebSocketOpcode.Binary, message.ToArray());
-						}
 					}
 				}
+			}
+			finally
+			{
+				fReadGate.Release();
 			}
 		}
 
 		public void Send(WebSocketOpcode opcode, Byte[] payload)
 		{
+			SendAsync(opcode, payload).GetAwaiter().GetResult();
+		}
+
+		internal async System.Threading.Tasks.Task SendAsync(WebSocketOpcode opcode, Byte[] payload)
+		{
 			if (opcode != WebSocketOpcode.Text && opcode != WebSocketOpcode.Binary)
-			{
 				throw new WebSocketException("This platform manages WebSocket control frames automatically.");
+			await fSendGate.WaitAsync(fLifetime.Token).ConfigureAwait(false);
+			try
+			{
+				await fSocket.SendAsync(new System.ArraySegment<Byte>(payload), opcode == WebSocketOpcode.Text ? System.Net.WebSockets.WebSocketMessageType.Text : System.Net.WebSockets.WebSocketMessageType.Binary, true, fLifetime.Token).ConfigureAwait(false);
 			}
-			fSocket.SendAsync(new System.ArraySegment<Byte>(payload), opcode == WebSocketOpcode.Text ? System.Net.WebSockets.WebSocketMessageType.Text : System.Net.WebSockets.WebSocketMessageType.Binary, true, fLifetime.Token).GetAwaiter().GetResult();
+			finally
+			{
+				fSendGate.Release();
+			}
 		}
 
 		public void Close()

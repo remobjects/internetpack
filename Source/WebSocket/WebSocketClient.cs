@@ -28,16 +28,7 @@ namespace RemObjects.InternetPack.WebSocket
 			{
 				throw new WebSocketException("Explicit InternetPack proxy settings are not supported by the platform WebSocket transport. Use the system proxy settings.");
 			}
-			String lNativeUrl = url;
-			if (url.StartsWith("https://", true))
-			{
-				lNativeUrl = "wss://" + url.Substring(8);
-			}
-			else if (url.StartsWith("http://", true))
-			{
-				lNativeUrl = "ws://" + url.Substring(7);
-			}
-			return new WebSocketConnection(new PlatformWebSocketTransport(lNativeUrl, headers, this.TimeoutEnabled ? this.Timeout : 60));
+			return new WebSocketConnection(new PlatformWebSocketTransport(NativeWebSocketUrl(url), headers, this.TimeoutEnabled ? this.Timeout : 60));
 #else
 			String lHttpUrl = this.HttpUrlForWebSocketUrl(url);
 #if !FULLFRAMEWORK
@@ -71,6 +62,28 @@ namespace RemObjects.InternetPack.WebSocket
 			return new WebSocketConnection(lResponse.DataConnection, true);
 #endif
 		}
+
+#if ECHOES && (NETSTANDARD || NETCORE)
+		public async System.Threading.Tasks.Task<WebSocketConnection> ConnectWebSocketAsync(String url, Dictionary<String, String> headers)
+		{
+			if (String.IsNullOrEmpty(url))
+				throw new ArgumentNullException("url");
+			if (this.ProxySettings.UseProxy)
+				throw new WebSocketException("Explicit InternetPack proxy settings are not supported by the platform WebSocket transport. Use the system proxy settings.");
+			return new WebSocketConnection(await PlatformWebSocketTransport.OpenAsync(NativeWebSocketUrl(url), headers, this.TimeoutEnabled ? this.Timeout : 60).ConfigureAwait(false));
+		}
+#endif
+
+#if TOFFEE || (ECHOES && (NETSTANDARD || NETCORE))
+		private String NativeWebSocketUrl(String url)
+		{
+			if (url.StartsWith("https://", true))
+				return "wss://" + url.Substring(8);
+			if (url.StartsWith("http://", true))
+				return "ws://" + url.Substring(7);
+			return url;
+		}
+#endif
 
 		private String HttpUrlForWebSocketUrl(String url)
 		{
