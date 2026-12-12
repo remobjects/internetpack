@@ -112,7 +112,11 @@ type
       if RuntimeInformation.IsOSPlatform(OSPlatform.OSX) then
         candidates := ['/opt/homebrew/opt/openssl@3/lib/lib'+name+'.3.dylib','/usr/local/opt/openssl@3/lib/lib'+name+'.3.dylib','lib'+name+'.3.dylib']
       else if RuntimeInformation.IsOSPlatform(OSPlatform.Windows) then
-        candidates := ['lib'+name+'-3-x64.dll','lib'+name+'-3-arm64.dll','lib'+name+'-3.dll']
+        case RuntimeInformation.ProcessArchitecture of
+          Architecture.X64: candidates := ['lib'+name+'-3-x64.dll','lib'+name+'-3.dll'];
+          Architecture.Arm64: candidates := ['lib'+name+'-3-arm64.dll','lib'+name+'-3.dll'];
+          else candidates := ['lib'+name+'-3.dll'];
+        end
       else candidates := ['lib'+name+'.so.3'];
       var loader := fLoader.GetMethod('Load',[typeOf(String)]);
       for each candidate in candidates do try

@@ -94,6 +94,10 @@ type
       {$IF ECHOES}
       fSocket := new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork,System.Net.Sockets.SocketType.Dgram,System.Net.Sockets.ProtocolType.Udp);
       try
+        // ICE probes several destinations on one socket. On Windows an ICMP port
+        // unreachable for one candidate must not abort receives from the others.
+        if System.Environment.OSVersion.Platform = System.PlatformID.Win32NT then
+          fSocket.IOControl(System.Net.Sockets.IOControlCode($9800000C), new Byte[4], nil); // SIO_UDP_CONNRESET
         fSocket.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(aBindAddress),aPort));
         fSocket.Blocking := false;
         Port := UInt16((fSocket.LocalEndPoint as System.Net.IPEndPoint).Port);
