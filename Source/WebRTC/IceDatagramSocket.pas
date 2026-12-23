@@ -45,6 +45,69 @@ type
     end;
     {$ENDIF}
   public
+    // Candidate hints only. A tunnel address is never proof of a paired identity.
+    class method StreamRoute(aHost: String; aTunnel: Boolean): nullable String;
+    begin
+      var parts := aHost.Split('.',false);
+      if parts.Count <> 4 then exit nil;
+      var octets := new Int32[4];
+      for i: Integer := 0 to 3 do begin
+        var value := RemObjects.Elements.RTL.Convert.TryToInt32(parts[i]);
+        if not assigned(value) or (value < 0) or (value > 255) then exit nil;
+        octets[i] := value;
+        if parts[i] <> RemObjects.Elements.RTL.Convert.ToString(octets[i]) then exit nil;
+      end;
+      if aTunnel then begin
+        if (octets[0] = 100) and (octets[1] >= 64) and (octets[1] <= 127) then exit 'Tailscale';
+        exit nil;
+      end;
+      if (octets[0] = 10) or ((octets[0] = 192) and (octets[1] = 168)) or
+         ((octets[0] = 172) and (octets[1] >= 16) and (octets[1] <= 31)) then exit 'LAN';
+      exit nil;
+    end;
+
+    class method StreamAddresses(aTunnel: Boolean): List<String>;
+    begin
+      result := new List<String>;
+      {$IF TOFFEE}
+      var entries: ^InterfaceEntry := nil;
+      if getifaddrs(var entries) = 0 then try
+        var entry := entries;
+        while entry <> nil do begin
+          var current := entry;
+          entry := entry^.Next;
+          if (current^.Address = nil) or (current^.Address^.sa_family <> rtl.AF_INET) or
+             ((current^.Flags and 1) = 0) or (current^.Name = nil) then continue;
+          var iface := Foundation.NSString.stringWithUTF8String(current^.Name);
+          if aTunnel then begin
+            if not iface.hasPrefix('utun') then continue;
+          end else if not iface.hasPrefix('en') then continue;
+          var addr := ^rtl.__struct_sockaddr_in(current^.Address);
+          var text := new Byte[16];
+          if rtl.inet_ntop(rtl.AF_INET,@addr^.sin_addr,^AnsiChar(@text[0]),16) = nil then continue;
+          var count := 0;
+          while text[count] <> 0 do inc(count);
+          var host := RemObjects.Elements.RTL.Convert.Utf8BytesToString(text,count);
+          if assigned(StreamRoute(host,aTunnel)) and not result.Contains(host) then result.Add(host);
+        end;
+      finally
+        freeifaddrs(entries);
+      end;
+      {$ELSE}
+      for each nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces do begin
+        if nic.OperationalStatus <> System.Net.NetworkInformation.OperationalStatus.Up then continue;
+        var tunnel := nic.Name.ToLowerInvariant.StartsWith('tailscale') or nic.Description.ToLowerInvariant.Contains('tailscale');
+        if tunnel <> aTunnel then continue;
+        if not tunnel and not (nic.NetworkInterfaceType in [System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211,System.Net.NetworkInformation.NetworkInterfaceType.Ethernet]) then continue;
+        for each info in nic.GetIPProperties.UnicastAddresses do begin
+          if info.Address.AddressFamily <> System.Net.Sockets.AddressFamily.InterNetwork then continue;
+          var host := info.Address.ToString;
+          if assigned(StreamRoute(host,tunnel)) and not result.Contains(host) then result.Add(host);
+        end;
+      end;
+      {$ENDIF}
+    end;
+
     class method LocalAddress: String;
     begin
       {$IF TOFFEE}

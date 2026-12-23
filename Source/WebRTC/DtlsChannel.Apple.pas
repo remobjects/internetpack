@@ -17,11 +17,16 @@ type
     fConnection: nw_connection_t;
     fInput := new RemObjects.Elements.RTL.List<DtlsRecord>;
     fGuard := new NSObject;
-    fReady,fClosed: Boolean;
+    fReady,fClosed,fStream: Boolean;
     fAdapter: IceDatagramSocket;
     fEnginePort: UInt16;
     fClient: Boolean;
     fFailed: String;
+    fPendingWrites: Integer;
+    fHeader := new Byte[4];
+    fChunk, fMessage: array of Byte;
+    fOffset, fUsed: Integer;
+    fReadPaused: Boolean;
 
     class method Matches(aTrust: sec_trust_t; aFingerprint: String): Boolean;
     begin
@@ -48,7 +53,7 @@ type
 
     method ArmRead(aConnection: nw_connection_t);
     begin
-      nw_connection_receive_message(aConnection,(data,context,complete,error) -> begin
+      var lRead: nw_connection_receive_completion_t := (data,context,complete,error) -> begin
         if assigned(error) then begin Fail('DTLS receive failed.'); exit; end;
         if assigned(data) then begin
           var ptr: ^Void;
@@ -70,8 +75,21 @@ type
           end;
         end;
         locking fGuard do if fClosed then exit;
-        ArmRead(aConnection);
-      end);
+        locking fGuard do begin
+          if fStream and not complete and (fInput.Count >= 32) then begin
+            fReadPaused := true;
+            exit;
+          end;
+        end;
+        if fStream and complete then
+          Fail('TLS stream closed.')
+        else
+          ArmRead(aConnection);
+      end;
+      if fStream then
+        nw_connection_receive(aConnection,1,16384,lRead)
+      else
+        nw_connection_receive_message(aConnection,lRead);
     end;
 
     method Attach(aConnection: nw_connection_t);
@@ -93,23 +111,34 @@ type
     end;
 
   public
-    constructor(aIdentity: DtlsIdentity; aFingerprint: String);
+    constructor(aIdentity: DtlsIdentity; aFingerprint: String; aStream: Boolean := false);
     begin
       if length(aFingerprint) <> 64 then raise new Exception('Expected a SHA-256 DTLS fingerprint.');
       var fingerprint := aFingerprint.ToUpperInvariant;
       var localIdentity := sec_identity_create(aIdentity.Identity);
       if not assigned(localIdentity) then raise new Exception('Could not create DTLS identity.');
-      fParameters := nw_parameters_create_secure_udp(options -> begin
+      fStream := aStream;
+      var lConfigure: nw_parameters_configure_protocol_block_t := options -> begin
         var sec := nw_tls_copy_sec_protocol_options(options);
-        sec_protocol_options_set_min_tls_protocol_version(sec,tls_protocol_version_t.tls_protocol_version_DTLSv12);
-        sec_protocol_options_set_max_tls_protocol_version(sec,tls_protocol_version_t.tls_protocol_version_DTLSv12);
+        if aStream then begin
+          sec_protocol_options_set_min_tls_protocol_version(sec,tls_protocol_version_t.tls_protocol_version_TLSv12);
+          sec_protocol_options_set_tls_resumption_enabled(sec,false);
+        end
+        else begin
+          sec_protocol_options_set_min_tls_protocol_version(sec,tls_protocol_version_t.tls_protocol_version_DTLSv12);
+          sec_protocol_options_set_max_tls_protocol_version(sec,tls_protocol_version_t.tls_protocol_version_DTLSv12);
+        end;
         sec_protocol_options_set_local_identity(sec,localIdentity);
         sec_protocol_options_set_peer_authentication_required(sec,true);
         sec_protocol_options_set_verify_block(sec,(metadata,trust,done) -> begin
           var matchesPin := Matches(trust,fingerprint);          if not matchesPin then Fail('The DTLS certificate does not match the paired peer.');          done(matchesPin);
         end,fQueue);
-      end,options -> begin end);
-      if not assigned(fParameters) then raise new Exception('Could not configure DTLS over UDP.');
+      end;
+      if aStream then
+        fParameters := nw_parameters_create_secure_tcp(lConfigure,options -> nw_tcp_options_set_no_delay(options,true))
+      else
+        fParameters := nw_parameters_create_secure_udp(lConfigure,options -> begin end);
+      if not assigned(fParameters) then raise new Exception('Could not configure secure transport.');
     end;
 
     // Apple's DTLS engine takes a UDP endpoint. An app framer inserted
@@ -203,10 +232,75 @@ type
     method Receive: nullable array of Byte;
     begin
       locking fGuard do begin
-        if assigned(fFailed) then raise new Exception(fFailed);
+        if assigned(fFailed) and (fInput.Count = 0) then raise new Exception(fFailed);
         if fInput.Count = 0 then exit nil;
         result := fInput[0].Payload;
         fInput.RemoveAt(0);
+        if fReadPaused and (fInput.Count < 16) then begin
+          fReadPaused := false;
+          ArmRead(fConnection);
+        end;
+      end;
+    end;
+
+    // One serialized reader and writer per stream. TCP can split or
+    // coalesce frames independently of the sender's write boundaries.
+    method ReceiveFrame: nullable array of Byte;
+    begin
+      if not fStream then
+        raise new Exception('Expected a TLS stream.');
+      loop begin
+        if not assigned(fChunk) then begin
+          fChunk := Receive;
+          if not assigned(fChunk) then
+            exit nil;
+          fOffset := 0;
+        end;
+        var lBuffer := coalesce(fMessage,fHeader);
+        var lCount := length(lBuffer)-fUsed;
+        if lCount > length(fChunk)-fOffset then
+          lCount := length(fChunk)-fOffset;
+        rtl.memcpy(@lBuffer[fUsed],@fChunk[fOffset],lCount);
+        inc(fOffset,lCount);
+        inc(fUsed,lCount);
+        if fOffset = length(fChunk) then
+          fChunk := nil;
+        if fUsed = length(lBuffer) then begin
+          fUsed := 0;
+          if assigned(fMessage) then begin
+            fMessage := nil;
+            exit lBuffer;
+          end;
+          var lSize := SctpPacket.Read32(fHeader,0);
+          if (lSize = 0) or (lSize > 65536) then begin
+            Close;
+            raise new Exception('Invalid TLS frame length.');
+          end;
+          fMessage := new Byte[lSize];
+        end;
+      end;
+    end;
+
+    method TrySendFrame([Ownership(OwnershipKind.Shared)] aMessage: array of Byte): Boolean;
+    begin
+      if not fStream or (length(aMessage) = 0) or (length(aMessage) > 65536) then
+        raise new Exception('Invalid TLS frame.');
+      locking fGuard do begin
+        if assigned(fFailed) then
+          raise new Exception(fFailed);
+        if not fReady or (fPendingWrites >= 4) then
+          exit false;
+        var lFrame := new Byte[length(aMessage)+4];
+        SctpPacket.Write32(lFrame,0,UInt32(length(aMessage)));
+        rtl.memcpy(@lFrame[4],@aMessage[0],length(aMessage));
+        var lData := dispatch_data_create(@lFrame[0],length(lFrame),nil,nil);
+        inc(fPendingWrites);
+        nw_connection_send(fConnection,lData,NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,true,error -> begin
+          locking fGuard do dec(fPendingWrites);
+          if assigned(error) then
+            Fail('TLS send failed.');
+        end);
+        result := true;
       end;
     end;
 
