@@ -13,12 +13,14 @@ namespace RemObjects.InternetPack.WebSocket
 		private const String WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 		private const String DEFAULT_WEBSOCKET_VERSION = "13";
 
+		[ResultOwnership(OwnershipKind.Retained)]
 		public WebSocketConnection ConnectWebSocket(String url)
 		{
 			return this.ConnectWebSocket(url, null);
 		}
 
-		public WebSocketConnection ConnectWebSocket(String url, Dictionary<String, String> headers)
+		[ResultOwnership(OwnershipKind.Retained)]
+		public WebSocketConnection ConnectWebSocket(String url, [Ownership(OwnershipKind.Shared)] Dictionary<String, String> headers)
 		{
 			if (String.IsNullOrEmpty(url))
 				throw new ArgumentNullException("url");

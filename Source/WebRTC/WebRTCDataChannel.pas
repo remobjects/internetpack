@@ -300,7 +300,8 @@ type
       end;
     end;
 
-    method TrySend(aMessage: array of Byte): Boolean;
+    // SctpBinaryStream snapshots the payload before queueing it.
+    method TrySend([Ownership(OwnershipKind.Shared)] aMessage: array of Byte): Boolean;
     begin
       locking fGuard do begin
         RequireOpen;
@@ -308,6 +309,7 @@ type
       end;
     end;
 
+    [ResultOwnership(OwnershipKind.Retained)]
     method Receive: nullable array of Byte;
     begin
       locking fGuard do begin
